@@ -31,6 +31,8 @@ export default async function SettingsPage() {
     balance: a.balance,
     isCredit: a.account.is_credit,
     hidden: a.account.hidden,
+    type: a.account.type,
+    countInSavings: a.account.count_in_savings,
   }));
 
   return (

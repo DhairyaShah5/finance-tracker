@@ -672,3 +672,24 @@ export async function setAccountHidden(id: string, hidden: boolean): Promise<Act
   }
   return { ok: true };
 }
+
+/**
+ * Choose whether a savings / investment account's balance counts toward the
+ * dashboard "Saved" KPI and "Total with savings". Independent of hiding: an
+ * account can stay hidden from the main lists and net worth while still rolling
+ * into Saved. Touches the dashboard and reconciliation, so revalidate broadly.
+ */
+export async function setAccountCountInSavings(id: string, countInSavings: boolean): Promise<ActionResult> {
+  const { supabase, user } = await authed();
+  if (!user) return { ok: false, error: "Not signed in." };
+  const { error } = await supabase
+    .from("accounts")
+    .update({ count_in_savings: countInSavings })
+    .eq("id", id)
+    .eq("user_id", user.id);
+  if (error) return { ok: false, error: error.message };
+  for (const p of ["/", "/accounts", "/insights", "/budget", "/journey", "/settings"]) {
+    revalidatePath(p);
+  }
+  return { ok: true };
+}

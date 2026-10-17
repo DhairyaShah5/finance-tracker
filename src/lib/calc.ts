@@ -32,7 +32,7 @@ export function signed(t: Pick<TransactionRow, "direction" | "amount">): number 
  * Feed the returned `accounts` + `txns` into the calc functions on every page
  * except the raw Transactions list (which can opt back in to show hidden rows).
  */
-export function visibleLedger<A extends { id: string; hidden?: boolean | null }>(
+export function visibleLedger<A extends { id: string; hidden?: boolean | null; count_in_savings?: boolean | null }>(
   accounts: A[],
   txns: TransactionRow[],
   categories?: Pick<CategoryRow, "id" | "linked_account_id">[],
@@ -46,8 +46,15 @@ export function visibleLedger<A extends { id: string; hidden?: boolean | null }>
   // balance and net worth, but stops counting as savings/spending - otherwise a
   // hidden savings account's balance would leave net worth while the deposits that
   // built it kept inflating "total saved".
+  // EXCEPTION: a hidden account the user still counts toward "Saved"
+  // (count_in_savings) is money they ARE tracking - keep its deposits as savings
+  // so the Saved KPI and reconciliation include them; savedByAccount sums the
+  // matching balance on the other side.
+  const dropIds = new Set(
+    accounts.filter((a) => a.hidden && !a.count_in_savings).map((a) => a.id),
+  );
   const hiddenLinkedCats = new Set(
-    (categories ?? []).filter((c) => c.linked_account_id && hiddenIds.has(c.linked_account_id)).map((c) => c.id),
+    (categories ?? []).filter((c) => c.linked_account_id && dropIds.has(c.linked_account_id)).map((c) => c.id),
   );
   const visible: TransactionRow[] = [];
   for (const t of txns) {
@@ -745,6 +752,32 @@ export function accountActivity(
       };
     })
     .sort((a, b) => a.account.display_order - b.account.display_order);
+}
+
+export interface SavedAccount {
+  account: AccountRow;
+  saved: number;
+}
+
+/**
+ * The "Saved" breakdown: each savings / investment account the user has opted
+ * into (count_in_savings) and how much is set aside in it. An account's saved
+ * amount is its full accountActivity balance - opening + its own credits/debits +
+ * category-linked deposits routed into it (e.g. "Investment" -> RobinHood). Sum
+ * these for the dashboard "Saved" KPI and "Total with savings".
+ *
+ * Pass the RAW (unfiltered) accounts + transactions, not visibleLedger output:
+ * a savings account is usually hidden, so visibleLedger would drop it and its
+ * routed deposits before they could be counted.
+ */
+export function savedByAccount(
+  txns: TransactionRow[],
+  accounts: AccountRow[],
+  categories?: Pick<CategoryRow, "id" | "linked_account_id">[],
+): SavedAccount[] {
+  return accountActivity(txns, accounts, categories)
+    .filter((a) => a.account.count_in_savings)
+    .map((a) => ({ account: a.account, saved: a.balance }));
 }
 
 // ---------------------------------------------------------------------------

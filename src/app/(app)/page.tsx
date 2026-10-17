@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Landmark, PiggyBank, TrendingDown, Wallet } from "lucide-react";
+import { Landmark, TrendingDown, Wallet } from "lucide-react";
 import { requireUser } from "@/lib/queries";
 import {
   buildMonthlySummaries,
@@ -16,6 +16,7 @@ import {
   debtorBalances,
   creditorBalances,
   sumOwedByMe,
+  savedByAccount,
   signed,
   visibleLedger,
 } from "@/lib/calc";
@@ -24,6 +25,7 @@ import { PageHeader } from "@/components/page-header";
 import { StatCard } from "@/components/stat-card";
 import { IncomeCard, type IncomeSource } from "@/components/income-card";
 import { OwedCard } from "@/components/owed-card";
+import { SavedCard } from "@/components/saved-card";
 import { Money } from "@/components/money";
 import { CountUp } from "@/components/count-up";
 import { Reveal } from "@/components/reveal";
@@ -64,14 +66,28 @@ export default async function DashboardPage() {
   const catTotals = categoryTotals(txns, categories);
   const acctActivity = accountActivity(txns, accounts, categories);
   const netWorth = acctActivity
-    .filter((a) => a.account.include_in_net_worth)
+    .filter((a) => a.account.include_in_net_worth && !a.account.count_in_savings)
     .reduce((s, a) => s + a.balance, 0);
+
+  // "Saved" = money set aside in the savings / investment accounts you selected
+  // (count_in_savings). Computed from the RAW ledger, not the visible one, since
+  // those accounts are usually hidden. Each account's balance already folds in
+  // its category-linked deposits (e.g. the "Investment" outflows routed to
+  // RobinHood), so this is "how much is in the accounts you chose to show".
+  const savedAccounts = savedByAccount(txnsRes.data ?? [], accountsRes.data ?? [], categories);
+  const savedLines = savedAccounts.map((a) => ({
+    id: a.account.id,
+    name: a.account.name,
+    bank: a.account.bank,
+    saved: r2(a.saved),
+  }));
+  const totalSaved = r2(savedAccounts.reduce((s, a) => s + a.saved, 0));
 
   // Full reconciliation - every dollar in exactly one bucket:
   // arrival + income − spending − savings − net-fronted = net worth. Arrival
   // capital is starting funds, not income, so it sits in its own bucket.
   const recon = reconcile(txns, netWorth);
-  const totalWealth = netWorth + recon.savings; // spendable + what's set aside
+  const totalWealth = netWorth + totalSaved; // spendable + what's set aside in selected accounts
   // Everything owed back to you comes from ONE source now - money fronted on
   // reimbursable expenses (a Friend expense is always reimbursable) that hasn't
   // landed yet. `recon.reimbursable` is that total, so it's never double-counted.
@@ -297,14 +313,7 @@ export default async function DashboardPage() {
               />
             </Reveal>
             <Reveal delay={180} className="h-full">
-              <StatCard
-                label="Saved"
-                value={<CountUp value={recon.savings} cents />}
-                hint="Marcus + RobinHood"
-                accent="positive"
-                icon={<PiggyBank />}
-                iconClassName="bg-positive"
-              />
+              <SavedCard total={totalSaved} accounts={savedLines} />
             </Reveal>
             <Reveal delay={240} className="h-full">
               <OwedCard
