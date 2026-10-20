@@ -14,7 +14,7 @@ interface Line {
 
 /**
  * Renders the cash identity as a waterfall that closes to the current balance:
- *   Starting funds + Income − Spending − Savings − Net fronted = Available funds.
+ *   Starting + Income − Spending − Savings − Owed back + Owed to others = Available.
  * Arrival capital is your STARTING funds, not income, so it gets its own row on
  * the money-in side (Income is only what you earned). Every dollar is in exactly
  * one row, so it always sums to the bottom line.
@@ -57,6 +57,20 @@ export function ReconciliationFlow({ data }: { data: Reconciliation }) {
             hint: "Reimbursable expenses not yet paid back",
             value: -data.reimbursable,
             op: "−" as const,
+            tone: "muted" as const,
+          },
+        ]
+      : []),
+    // Borrows a friend fronted: the cash is still in your account (part of the
+    // balance below) but earmarked to repay, so it adds here with a clear hint
+    // rather than masquerading as an unexplained discrepancy.
+    ...(data.payable > 0
+      ? [
+          {
+            label: "Owed to others",
+            hint: "A friend fronted these; still in your account to repay",
+            value: data.payable,
+            op: "+" as const,
             tone: "muted" as const,
           },
         ]

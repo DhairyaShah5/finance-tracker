@@ -144,6 +144,24 @@ export function pendingReimbursements(
   return round2(total);
 }
 
+/**
+ * Money friends fronted on your behalf that you haven't repaid yet - a payable,
+ * not income. The exact mirror of pendingReimbursements: each outstanding borrow
+ * is cash a creditor paid that's still sitting in your accounts, owed back. Summed
+ * straight from the borrow-inflow legs (see outstandingPayable, which ignores
+ * anything that isn't a still-open borrow).
+ */
+export function pendingPayables(
+  txns: Pick<
+    TransactionRow,
+    "direction" | "amount" | "is_transfer" | "creditor_id" | "repays_id" | "repaid_amount"
+  >[],
+): number {
+  let total = 0;
+  for (const t of txns) total = round2(total + outstandingPayable(t));
+  return round2(total);
+}
+
 // ---------------------------------------------------------------------------
 // Monthly summaries - the Dashboard / closing-balance chain (Excel R1–R6)
 // ---------------------------------------------------------------------------
@@ -367,7 +385,7 @@ export function budgetGroupsByMonth(txns: TransactionRow[]): MonthGroups[] {
 
 // ---------------------------------------------------------------------------
 // Reconciliation - proves the cash identity:
-//   starting + income − spending − savings − netToOthers = current balance
+//   starting + income − spending − savings − reimbursable + payable − settled = current balance
 // Every dollar lands in exactly one bucket, so the waterfall closes to the cent.
 // ---------------------------------------------------------------------------
 export interface Reconciliation {
@@ -376,6 +394,7 @@ export interface Reconciliation {
   consumption: number; // your NET share of non-savings outflows (== spending == donut)
   settled: number; // unreconciled gap: logged activity vs. actual balances (own line)
   reimbursable: number; // fronted on reimbursable expenses, owed back to you (receivable)
+  payable: number; // friend-fronted borrows you still owe, sitting in your accounts (payable)
   spending: number; // your net spending - equals the category totals exactly
   savings: number; // your share of savings outflows (investments, vault)
   currentBalance: number; // = net worth (the ground-truth account total)
@@ -383,7 +402,7 @@ export interface Reconciliation {
 
 /**
  * Decompose the ledger so the cash identity closes:
- *   arrival + income − spending − savings − reimbursable − settled = current balance.
+ *   arrival + income − spending − savings − reimbursable + payable − settled = current balance.
  * `spending` is your NET consumption - the sum of every category's spend, refunds
  * already netted out - so the "Total spent" KPI equals the category donut to the
  * cent. The arrival capital (the money you flew in with) is your STARTING funds,
@@ -391,7 +410,9 @@ export interface Reconciliation {
  * side of the identity, so `income` reflects only what you earned (paychecks and
  * the like). Refunds / returns (categorized inflows) reduce the category they came
  * from, not income. Money fronted on reimbursable expenses is carried as a
- * receivable (`reimbursable`), not spending. Whatever is left over - the gap
+ * receivable (`reimbursable`), not spending. Money a friend fronted on your behalf
+ * is carried as a payable (`payable`) - still sitting in your accounts, owed back -
+ * not income, and not an unexplained discrepancy. Whatever is left over - the gap
  * between your logged activity and your actual account balances (usually a balance
  * that needs correcting) - is `settled`, shown as its own honest line rather than
  * hidden inside spending.
@@ -423,13 +444,19 @@ export function reconcile(txns: TransactionRow[], netWorth: number): Reconciliat
   // Fronted reimbursable money is out of your accounts but coming back - carry it
   // as a receivable, not spending.
   const reimbursable = pendingReimbursements(txns);
+  // Borrows a friend fronted that you still owe: that money is sitting in your
+  // accounts (it was never your income, and no spend of yours left to cover the
+  // expense it paid for), so it props up your balance until you repay. Carried as a
+  // payable on the money-in side, the exact mirror of reimbursable - so it lands on
+  // its own honest line instead of distorting the unreconciled residual below.
+  const payable = pendingPayables(txns);
   // The leftover informal-settlement residual gets its own line - NOT folded into
   // spending, so "Total spent" stays equal to the category donut. Arrival capital
   // is real money in your accounts (part of net worth), so it sits on the money-in
   // side of the identity even though it isn't income.
-  const settled = round2(income + arrivalCapital - consumption - savings - currentBalance - reimbursable);
+  const settled = round2(income + arrivalCapital - consumption - savings - currentBalance - reimbursable + payable);
   const spending = consumption;
-  return { income, arrivalCapital, consumption, settled, reimbursable, spending, savings, currentBalance };
+  return { income, arrivalCapital, consumption, settled, reimbursable, payable, spending, savings, currentBalance };
 }
 
 // ---------------------------------------------------------------------------

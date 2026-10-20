@@ -228,6 +228,7 @@ function buildOverview(
   kv("− Spending", recon.spending);
   kv("− Saved / invested", recon.savings);
   kv("− Owed back (reimbursable)", recon.reimbursable);
+  kv("+ Owed to others (fronted, unpaid)", recon.payable);
   kv("− Unreconciled", recon.settled);
   kv("= Net worth", recon.currentBalance, { bold: true });
   row++;
