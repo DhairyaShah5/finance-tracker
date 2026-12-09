@@ -91,6 +91,20 @@ export function BudgetView({
   const over = left < 0;
   const monthShort = status.label.split(" ")[0];
 
+  // One level above the month switcher: a year switcher. The month arrows stay
+  // within the selected year; the year arrows jump between years.
+  const curYear = status.month.slice(0, 4);
+  const isCurrentYear = curYear === currentMonth.slice(0, 4);
+  const years = [...new Set(statuses.map((s) => s.month.slice(0, 4)))];
+  const yearIdx = years.indexOf(curYear);
+  const yearStatusIdxs = statuses.map((_, i) => i).filter((i) => statuses[i].month.slice(0, 4) === curYear);
+  const posInYear = yearStatusIdxs.indexOf(idx);
+  const firstIdxOfYear = (y: string) => statuses.findIndex((s) => s.month.slice(0, 4) === y);
+  const lastIdxOfYear = (y: string) => {
+    for (let i = statuses.length - 1; i >= 0; i--) if (statuses[i].month.slice(0, 4) === y) return i;
+    return -1;
+  };
+
   const donut = status.categories
     .filter((c) => c.spent > 0)
     .map((c) => ({ name: c.name, value: c.spent, color: hueColor(c.hue) }));
@@ -120,30 +134,56 @@ export function BudgetView({
 
   return (
     <div className="space-y-4">
-      {/* Month switcher */}
-      <div className="flex items-center justify-between">
-        <Button
-          variant="outline"
-          size="icon-sm"
-          onClick={() => setIdx((i) => Math.max(0, i - 1))}
-          disabled={idx === 0}
-          aria-label="Previous month"
-        >
-          <ChevronLeft className="size-4" />
-        </Button>
-        <span className="text-sm font-semibold">
-          {status.label}
-          {isCurrent ? <span className="ml-2 text-xs font-normal text-muted-foreground">this month</span> : null}
-        </span>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          onClick={() => setIdx((i) => Math.min(statuses.length - 1, i + 1))}
-          disabled={idx === statuses.length - 1}
-          aria-label="Next month"
-        >
-          <ChevronRight className="size-4" />
-        </Button>
+      {/* Year switcher, then month switcher within that year */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => setIdx(lastIdxOfYear(years[yearIdx - 1]))}
+            disabled={yearIdx <= 0}
+            aria-label="Previous year"
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <span className="text-base font-bold tracking-tight">
+            {curYear}
+            {isCurrentYear ? <span className="ml-2 text-xs font-normal text-muted-foreground">this year</span> : null}
+          </span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => setIdx(firstIdxOfYear(years[yearIdx + 1]))}
+            disabled={yearIdx === years.length - 1}
+            aria-label="Next year"
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+        </div>
+        <div className="flex items-center justify-between">
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => setIdx(yearStatusIdxs[posInYear - 1])}
+            disabled={posInYear <= 0}
+            aria-label="Previous month"
+          >
+            <ChevronLeft className="size-4" />
+          </Button>
+          <span className="text-sm font-semibold">
+            {monthShort}
+            {isCurrent ? <span className="ml-2 text-xs font-normal text-muted-foreground">this month</span> : null}
+          </span>
+          <Button
+            variant="outline"
+            size="icon-sm"
+            onClick={() => setIdx(yearStatusIdxs[posInYear + 1])}
+            disabled={posInYear === yearStatusIdxs.length - 1}
+            aria-label="Next month"
+          >
+            <ChevronRight className="size-4" />
+          </Button>
+        </div>
       </div>
 
       {/* Headline. Inline padding so it can't be stripped by class merging. */}

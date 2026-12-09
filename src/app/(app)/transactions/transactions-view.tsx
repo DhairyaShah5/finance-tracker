@@ -54,6 +54,7 @@ import { deleteTransaction, setTransactionTransfer, settleReimbursement } from "
 const VIEW_ONLY = "View only - sign in to make changes.";
 
 const CURRENT_MONTH = todayISO().slice(0, 7);
+const CURRENT_YEAR = CURRENT_MONTH.slice(0, 4);
 
 export function TransactionsView({
   transactions,
@@ -142,6 +143,8 @@ export function TransactionsView({
   const [settlingSplit, setSettlingSplit] = React.useState<TransactionRow | null>(null);
   // Current month starts expanded; other months collapsed.
   const [expanded, setExpanded] = React.useState<Set<string>>(() => new Set([CURRENT_MONTH]));
+  // One level up: current year starts expanded, other years collapsed.
+  const [expandedYears, setExpandedYears] = React.useState<Set<string>>(() => new Set([CURRENT_YEAR]));
 
   const filterActive =
     search.trim() !== "" || account !== "all" || category !== "all" || direction !== "all";
@@ -206,6 +209,25 @@ export function TransactionsView({
       });
   }, [filtered]);
 
+  // One level above months: group the month groups by year (newest year first).
+  const yearGroups = React.useMemo(() => {
+    const map = new Map<string, typeof groups>();
+    for (const g of groups) {
+      const y = g.key.slice(0, 4);
+      const arr = map.get(y);
+      if (arr) arr.push(g);
+      else map.set(y, [g]);
+    }
+    return [...map.entries()]
+      .sort((a, b) => (a[0] < b[0] ? 1 : -1))
+      .map(([year, months]) => {
+        const inflow = months.reduce((s, m) => s + m.inflow, 0);
+        const outflow = months.reduce((s, m) => s + m.outflow, 0);
+        const count = months.reduce((s, m) => s + m.txns.length, 0);
+        return { year, months, inflow, outflow, net: inflow - outflow, count };
+      });
+  }, [groups]);
+
   const real = filtered.filter((t) => !t.is_transfer);
   const totalIn = real.filter((t) => t.direction === "inflow").reduce((s, t) => s + t.amount, 0);
   const totalOut = real.filter((t) => !isSavingsTxn(t)).reduce((s, t) => s + myAmount(t), 0);
@@ -234,6 +256,16 @@ export function TransactionsView({
   }
   // When filters are active, expand every matching month so results are visible.
   const isOpen = (key: string) => filterActive || expanded.has(key);
+
+  function toggleYear(year: string) {
+    setExpandedYears((prev) => {
+      const next = new Set(prev);
+      if (next.has(year)) next.delete(year);
+      else next.add(year);
+      return next;
+    });
+  }
+  const isYearOpen = (year: string) => filterActive || expandedYears.has(year);
 
   const readOnly = useReadOnly();
 
@@ -537,8 +569,8 @@ export function TransactionsView({
         </Button>
       </div>
 
-      {/* Month groups */}
-      {groups.length === 0 ? (
+      {/* Year groups → month groups */}
+      {yearGroups.length === 0 ? (
         <Card className="surface">
           <div className="flex flex-col items-center gap-2 py-12 text-center">
             <span className="flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -549,66 +581,114 @@ export function TransactionsView({
           </div>
         </Card>
       ) : (
-        <div className="space-y-3">
-          {groups.map((g, i) => {
-            const open = isOpen(g.key);
-            const bal = balances.get(g.key);
+        <div className="space-y-5">
+          {yearGroups.map((yg) => {
+            const yOpen = isYearOpen(yg.year);
             return (
-              <Reveal key={g.key} delay={Math.min(i * 40, 240)}>
-                <div className="overflow-hidden rounded-2xl border border-border bg-card/80 backdrop-blur-sm surface">
-                  <button
-                    type="button"
-                    onClick={() => toggle(g.key)}
-                    aria-expanded={open}
-                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40"
-                  >
-                    <ChevronDown
-                      className={cn(
-                        "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
-                        !open && "-rotate-90",
-                      )}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold">{g.label}</span>
-                        {g.key === CURRENT_MONTH ? (
-                          <span className="rounded-full grad-brand px-2 py-0.5 text-[10px] font-medium text-white">
-                            This month
-                          </span>
-                        ) : null}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        {g.txns.length} transaction{g.txns.length === 1 ? "" : "s"}
-                      </div>
-                      {bal ? (
-                        <div className="mt-0.5 text-xs text-muted-foreground tnum">
-                          Balance {fmtMoney(bal.opening, { cents: true })}
-                          <span className="px-1 opacity-40">→</span>
-                          {fmtMoney(bal.closing, { cents: true })}
-                        </div>
-                      ) : null}
-                    </div>
-                    <div className="hidden text-right text-xs text-muted-foreground tnum sm:block">
-                      <span className="text-positive">{fmtMoney(g.inflow, { cents: true })}</span> in
-                      <span className="px-1 opacity-40">·</span>
-                      {fmtMoney(g.outflow, { cents: true })} out
-                    </div>
-                    <span
-                      className={cn(
-                        "shrink-0 rounded-lg px-2.5 py-1 text-sm font-semibold tnum",
-                        g.net >= 0 ? "bg-positive/10 text-positive" : "bg-negative/10 text-negative",
-                      )}
-                    >
-                      {fmtMoney(g.net, { cents: true, sign: true })}
+              <div key={yg.year} className="space-y-3">
+                <button
+                  type="button"
+                  onClick={() => toggleYear(yg.year)}
+                  aria-expanded={yOpen}
+                  className="flex w-full items-center gap-3 px-1 py-1 text-left outline-none"
+                >
+                  <ChevronDown
+                    className={cn(
+                      "size-5 shrink-0 text-muted-foreground transition-transform duration-200",
+                      !yOpen && "-rotate-90",
+                    )}
+                  />
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="text-lg font-bold tracking-tight">{yg.year}</span>
+                    {yg.year === CURRENT_YEAR ? (
+                      <span className="rounded-full grad-brand px-2 py-0.5 text-[10px] font-medium text-white">
+                        This year
+                      </span>
+                    ) : null}
+                    <span className="text-xs text-muted-foreground">
+                      {yg.count} transaction{yg.count === 1 ? "" : "s"}
                     </span>
-                  </button>
-                  {open ? (
-                    <div className="divide-y divide-border/50 border-t border-border/70">
-                      {g.txns.map(renderRow)}
-                    </div>
-                  ) : null}
-                </div>
-              </Reveal>
+                  </div>
+                  <div className="hidden text-right text-xs text-muted-foreground tnum sm:block">
+                    <span className="text-positive">{fmtMoney(yg.inflow, { cents: true })}</span> in
+                    <span className="px-1 opacity-40">·</span>
+                    {fmtMoney(yg.outflow, { cents: true })} out
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-lg px-2.5 py-1 text-sm font-semibold tnum",
+                      yg.net >= 0 ? "bg-positive/10 text-positive" : "bg-negative/10 text-negative",
+                    )}
+                  >
+                    {fmtMoney(yg.net, { cents: true, sign: true })}
+                  </span>
+                </button>
+                {yOpen ? (
+                  <div className="space-y-3 sm:pl-3">
+                    {yg.months.map((g, i) => {
+                      const open = isOpen(g.key);
+                      const bal = balances.get(g.key);
+                      return (
+                        <Reveal key={g.key} delay={Math.min(i * 40, 240)}>
+                          <div className="overflow-hidden rounded-2xl border border-border bg-card/80 backdrop-blur-sm surface">
+                            <button
+                              type="button"
+                              onClick={() => toggle(g.key)}
+                              aria-expanded={open}
+                              className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition-colors hover:bg-muted/40"
+                            >
+                              <ChevronDown
+                                className={cn(
+                                  "size-4 shrink-0 text-muted-foreground transition-transform duration-200",
+                                  !open && "-rotate-90",
+                                )}
+                              />
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-semibold">{g.label}</span>
+                                  {g.key === CURRENT_MONTH ? (
+                                    <span className="rounded-full grad-brand px-2 py-0.5 text-[10px] font-medium text-white">
+                                      This month
+                                    </span>
+                                  ) : null}
+                                </div>
+                                <div className="text-xs text-muted-foreground">
+                                  {g.txns.length} transaction{g.txns.length === 1 ? "" : "s"}
+                                </div>
+                                {bal ? (
+                                  <div className="mt-0.5 text-xs text-muted-foreground tnum">
+                                    Balance {fmtMoney(bal.opening, { cents: true })}
+                                    <span className="px-1 opacity-40">→</span>
+                                    {fmtMoney(bal.closing, { cents: true })}
+                                  </div>
+                                ) : null}
+                              </div>
+                              <div className="hidden text-right text-xs text-muted-foreground tnum sm:block">
+                                <span className="text-positive">{fmtMoney(g.inflow, { cents: true })}</span> in
+                                <span className="px-1 opacity-40">·</span>
+                                {fmtMoney(g.outflow, { cents: true })} out
+                              </div>
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-lg px-2.5 py-1 text-sm font-semibold tnum",
+                                  g.net >= 0 ? "bg-positive/10 text-positive" : "bg-negative/10 text-negative",
+                                )}
+                              >
+                                {fmtMoney(g.net, { cents: true, sign: true })}
+                              </span>
+                            </button>
+                            {open ? (
+                              <div className="divide-y divide-border/50 border-t border-border/70">
+                                {g.txns.map(renderRow)}
+                              </div>
+                            ) : null}
+                          </div>
+                        </Reveal>
+                      );
+                    })}
+                  </div>
+                ) : null}
+              </div>
             );
           })}
         </div>
