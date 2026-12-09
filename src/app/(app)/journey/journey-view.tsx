@@ -431,28 +431,19 @@ const STATUS_META: Record<DebtFreeGoal["status"], { label: string; tint: string 
   overdue: { label: "Past deadline", tint: "var(--negative)" },
 };
 
-/** Whole months between two ISO dates (for "X months early"). */
-function monthsBetween(fromISO: string, toISO: string): number {
-  return Math.round(
-    (new Date(`${toISO}T00:00:00`).getTime() - new Date(`${fromISO}T00:00:00`).getTime()) / (86_400_000 * 30.4375),
-  );
-}
-
 function verdict(goal: DebtFreeGoal): string {
   const need = fmtMoney(goal.requiredMonthly);
   const saving = goal.actualMonthly == null ? "n/a" : fmtMoney(goal.actualMonthly, { sign: true });
-  const by = goal.projectedISO ? fmtDate(goal.projectedISO, "medium") : null;
-  const early = goal.projectedISO ? monthsBetween(goal.projectedISO, goal.deadlineISO) : 0;
-  const noBorrow = "assuming no further borrowing";
+  const deadline = fmtDate(goal.deadlineISO, "medium");
   switch (goal.status) {
     case "off_track":
-      return `You are saving about ${saving} a month, so nothing is going toward the debt yet. You need about ${need}/month to reach $0 by ${fmtDate(goal.deadlineISO, "medium")}.`;
+      return `To clear ${fmtMoney(goal.gap)} by your ${goal.targetAge}th birthday (${deadline}), you would need to save about ${need}/month. You are saving ${saving}/month right now, so nothing is going toward the debt yet.`;
     case "behind":
-      return `You are saving about ${saving}/month, but need ${need}/month. At that rate, ${noBorrow}, you would be debt free around ${by}, after your ${goal.targetAge}th birthday.`;
-    case "ahead":
-      return `You are saving about ${saving}/month, more than the ${need}/month you need. At that rate, ${noBorrow}, you would be debt free around ${by}, about ${early} month${early === 1 ? "" : "s"} before your ${goal.targetAge}th birthday.`;
+      return `To be debt free by your ${goal.targetAge}th birthday (${deadline}), you need to save about ${need}/month. You are saving about ${saving}/month today, so this is the number to grow into as your income does.`;
     case "on_track":
-      return `You are saving about ${saving}/month, right around the ${need}/month you need. At that rate, ${noBorrow}, you would clear the debt around ${by}, close to your ${goal.targetAge}th birthday.`;
+      return `To be debt free by your ${goal.targetAge}th birthday (${deadline}), you need about ${need}/month. You are saving about ${saving}/month, right on pace.`;
+    case "ahead":
+      return `To be debt free by your ${goal.targetAge}th birthday (${deadline}), you need about ${need}/month. You are already saving ${saving}/month, ahead of the target.`;
     case "overdue":
       return `Your ${goal.targetAge}th birthday has passed with ${fmtMoney(goal.gap)} still to go. Adjust the target in Settings.`;
     default:
