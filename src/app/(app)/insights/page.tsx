@@ -26,7 +26,7 @@ export default async function InsightsPage() {
   const categories = categoriesRes.data ?? [];
   const catById = new Map(categories.map((c) => [c.id, c]));
 
-  const months = budgetGroupsByMonth(txns);
+  const months = budgetGroupsByMonth(txns, accountsRes.data ?? []);
   const income = Object.fromEntries(incomeByMonth(txns));
 
   // Per-expense detail for the click-through modal (your share only).

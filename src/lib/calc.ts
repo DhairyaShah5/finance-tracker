@@ -352,15 +352,59 @@ export interface MonthGroups {
   total: number;
 }
 
-export function budgetGroupsByMonth(txns: TransactionRow[]): MonthGroups[] {
+export function budgetGroupsByMonth(
+  txns: TransactionRow[],
+  accounts?: Pick<AccountRow, "id" | "count_in_savings">[],
+): MonthGroups[] {
+  // Savings/investment accounts, so money LEAVING one (a withdrawal from the vault)
+  // nets the savings total down to the live account balance, instead of only ever
+  // counting deposits. Keeps "Total saved" here equal to the dashboard "Saved".
+  const savingsIds = new Set((accounts ?? []).filter((a) => a.count_in_savings).map((a) => a.id));
+  // Each category's dominant budget group among its own spending, so a refund (a
+  // categorized inflow) nets back against the group it was originally spent from.
+  const votes = new Map<string, { needs: number; wants: number; savings: number }>();
+  for (const t of txns) {
+    if (t.direction !== "outflow" || t.is_transfer || !t.category_id || !t.budget_group) continue;
+    const v = votes.get(t.category_id) ?? { needs: 0, wants: 0, savings: 0 };
+    v[t.budget_group] += 1;
+    votes.set(t.category_id, v);
+  }
+  const catGroup = (cid: string | null): BudgetGroup | null => {
+    if (!cid) return null;
+    const v = votes.get(cid);
+    if (!v) return null;
+    if (v.needs >= v.wants && v.needs >= v.savings) return "needs";
+    if (v.wants >= v.savings) return "wants";
+    return "savings";
+  };
+
   const byMonth = new Map<string, Omit<MonthGroups, "month" | "label" | "total">>();
   for (const t of txns) {
-    if (t.direction !== "outflow" || t.is_transfer) continue;
+    const m = monthKey(t.txn_date);
+    const b = byMonth.get(m) ?? { needs: 0, wants: 0, savings: 0, unclassified: 0 };
+    // Activity ON a savings account changes what's set aside: a transfer or spend
+    // out of the vault lowers savings (a withdrawal), a deposit in raises it.
+    if (savingsIds.has(t.account_id)) {
+      b.savings += signed(t);
+      byMonth.set(m, b);
+      continue;
+    }
+    if (t.is_transfer) continue;
+    // Refunds / returns are returned spend: net against the category's usual group
+    // so each group shows NET cost, matching categoryTotals and reconcile().
+    if (isRefund(t)) {
+      const g = t.budget_group ?? catGroup(t.category_id);
+      if (g === "needs") b.needs -= t.amount;
+      else if (g === "wants") b.wants -= t.amount;
+      else if (g === "savings") b.savings -= t.amount;
+      else b.unclassified -= t.amount;
+      byMonth.set(m, b);
+      continue;
+    }
+    if (t.direction !== "outflow") continue;
     const share = myAmount(t); // your share only
     if (share === 0) continue;
     const g = t.budget_group; // each transaction carries its own classification
-    const m = monthKey(t.txn_date);
-    const b = byMonth.get(m) ?? { needs: 0, wants: 0, savings: 0, unclassified: 0 };
     if (g === "needs") b.needs += share;
     else if (g === "wants") b.wants += share;
     else if (g === "savings") b.savings += share;

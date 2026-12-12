@@ -504,7 +504,7 @@ function buildInsights(wb: ExcelJS.Workbook, data: ExportData) {
   const ws = dataSheet(wb, "Insights (50-30-20)", "FF0EA5E9", cols);
 
   const income = incomeByMonth(data.transactions);
-  for (const g of budgetGroupsByMonth(data.transactions)) {
+  for (const g of budgetGroupsByMonth(data.transactions, data.accounts)) {
     const denom = g.total > 0 ? g.total : 0;
     ws.addRow({
       month: g.label,
