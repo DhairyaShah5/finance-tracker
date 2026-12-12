@@ -352,14 +352,7 @@ export interface MonthGroups {
   total: number;
 }
 
-export function budgetGroupsByMonth(
-  txns: TransactionRow[],
-  accounts?: Pick<AccountRow, "id" | "count_in_savings">[],
-): MonthGroups[] {
-  // Savings/investment accounts, so money LEAVING one (a withdrawal from the vault)
-  // nets the savings total down to the live account balance, instead of only ever
-  // counting deposits. Keeps "Total saved" here equal to the dashboard "Saved".
-  const savingsIds = new Set((accounts ?? []).filter((a) => a.count_in_savings).map((a) => a.id));
+export function budgetGroupsByMonth(txns: TransactionRow[]): MonthGroups[] {
   // Each category's dominant budget group among its own spending, so a refund (a
   // categorized inflow) nets back against the group it was originally spent from.
   const votes = new Map<string, { needs: number; wants: number; savings: number }>();
@@ -380,16 +373,9 @@ export function budgetGroupsByMonth(
 
   const byMonth = new Map<string, Omit<MonthGroups, "month" | "label" | "total">>();
   for (const t of txns) {
+    if (t.is_transfer) continue;
     const m = monthKey(t.txn_date);
     const b = byMonth.get(m) ?? { needs: 0, wants: 0, savings: 0, unclassified: 0 };
-    // Activity ON a savings account changes what's set aside: a transfer or spend
-    // out of the vault lowers savings (a withdrawal), a deposit in raises it.
-    if (savingsIds.has(t.account_id)) {
-      b.savings += signed(t);
-      byMonth.set(m, b);
-      continue;
-    }
-    if (t.is_transfer) continue;
     // Refunds / returns are returned spend: net against the category's usual group
     // so each group shows NET cost, matching categoryTotals and reconcile().
     if (isRefund(t)) {

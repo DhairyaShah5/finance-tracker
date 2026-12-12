@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/queries";
-import { budgetGroupsByMonth, incomeByMonth, myAmount, visibleLedger } from "@/lib/calc";
+import { budgetGroupsByMonth, incomeByMonth, myAmount, savedByAccount, visibleLedger } from "@/lib/calc";
 import { fmtMoney, fmtPct, monthKey, monthAxisLabels } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
 import { StatCard } from "@/components/stat-card";
@@ -26,8 +26,15 @@ export default async function InsightsPage() {
   const categories = categoriesRes.data ?? [];
   const catById = new Map(categories.map((c) => [c.id, c]));
 
-  const months = budgetGroupsByMonth(txns, accountsRes.data ?? []);
+  const months = budgetGroupsByMonth(txns);
   const income = Object.fromEntries(incomeByMonth(txns));
+  // "Total saved" is the live balance of your savings / investment accounts (net of
+  // any withdrawals), matching the dashboard "Saved" - not the gross sum of the
+  // monthly deposits below. Read from the raw ledger since those accounts can be hidden.
+  const savedBalance = savedByAccount(txnsRes.data ?? [], accountsRes.data ?? [], categories).reduce(
+    (s, a) => s + a.saved,
+    0,
+  );
 
   // Per-expense detail for the click-through modal (your share only).
   const details: DetailItem[] = txns
@@ -59,7 +66,7 @@ export default async function InsightsPage() {
     }),
     { needs: 0, wants: 0, savings: 0, unclassified: 0, total: 0 },
   );
-  const classified = totals.needs + totals.wants + totals.savings;
+  const classified = totals.needs + totals.wants + savedBalance;
   const pct = (n: number) => (classified > 0 ? n / classified : 0);
   const totalIncome = Object.values(income).reduce((s, v) => s + v, 0);
   const avgSpend = months.length ? (totals.needs + totals.wants + totals.unclassified) / months.length : 0;
@@ -117,8 +124,8 @@ export default async function InsightsPage() {
             />
             <StatCard
               label="Savings · target 20%"
-              value={<span style={{ color: COLORS.savings }}>{fmtPct(pct(totals.savings), 0)}</span>}
-              hint={<>{fmtMoney(totals.savings)} · {delta(pct(totals.savings), TARGET.savings, true)}</>}
+              value={<span style={{ color: COLORS.savings }}>{fmtPct(pct(savedBalance), 0)}</span>}
+              hint={<>{fmtMoney(savedBalance)} · {delta(pct(savedBalance), TARGET.savings, true)}</>}
             />
           </div>
 
@@ -149,7 +156,7 @@ export default async function InsightsPage() {
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatCard label="Avg monthly spend" value={<Money value={avgSpend} />} hint={`Over ${months.length} months · excl. savings`} />
             <StatCard label="Total income" value={<Money value={totalIncome} />} hint="Earned · excl. arrival" accent="positive" />
-            <StatCard label="Total saved" value={<Money value={totals.savings} />} hint="Investments + vault" accent="positive" />
+            <StatCard label="Total saved" value={<Money value={savedBalance} />} hint="Investments + vault" accent="positive" />
             <StatCard label="Total spent" value={<Money value={totals.needs + totals.wants + totals.unclassified} />} hint="Excl. savings" />
           </div>
 
