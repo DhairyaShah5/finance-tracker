@@ -208,21 +208,24 @@ export default async function DashboardPage() {
   const catById = new Map(categories.map((c) => [c.id, c]));
   const acctById = new Map(accounts.map((a) => [a.id, a]));
 
-  // Spending treemap: each category is a tile sized by your NET spend (refunds
-  // subtracted, so it matches the donut and Total Spent); drilling into one reveals
-  // the individual purchases. A refund isn't tied to a specific purchase, so it nets
-  // the category total and is shown as its own figure in the drill rather than
-  // guessing which purchase to shrink.
+  // Spending treemap: each category tile is your NET spend (refunds subtracted, so
+  // it matches the donut and Total Spent); drilling in reveals the purchases. A
+  // refund carries no stored link to its purchase, so it is matched to the purchase
+  // its description points to (e.g. "iPhone 18 Pro Max Refund" -> the "iPhone 18 Pro"
+  // tile) and netted there; anything that matches no purchase reduces the category
+  // total and shows as "refunded" in the drill header.
   const treemapByCat = new Map<
     string,
-    { id: string; name: string; hue: number | null; gross: number; txns: { name: string; value: number; date: string }[] }
+    { id: string; name: string; hue: number | null; txns: { name: string; value: number; date: string }[] }
   >();
-  const refundByCat = new Map<string, number>();
+  const refundsByCat = new Map<string, { desc: string; amount: number }[]>();
   for (const t of txns) {
     if (t.is_transfer) continue;
     const key = t.category_id ?? "__none__";
     if (isRefund(t)) {
-      refundByCat.set(key, r2((refundByCat.get(key) ?? 0) + t.amount));
+      const arr = refundsByCat.get(key) ?? [];
+      arr.push({ desc: t.description, amount: t.amount });
+      refundsByCat.set(key, arr);
       continue;
     }
     if (t.direction !== "outflow" || isSavingsTxn(t)) continue;
@@ -231,21 +234,45 @@ export default async function DashboardPage() {
     const cat = t.category_id ? catById.get(t.category_id) : undefined;
     const g =
       treemapByCat.get(key) ??
-      { id: key, name: cat?.name ?? "Uncategorized", hue: cat?.color_hue ?? null, gross: 0, txns: [] };
-    g.gross = r2(g.gross + share);
+      { id: key, name: cat?.name ?? "Uncategorized", hue: cat?.color_hue ?? null, txns: [] };
     g.txns.push({ name: t.description, value: r2(share), date: t.txn_date });
     treemapByCat.set(key, g);
   }
+  // Words too generic to tie a refund to a specific purchase.
+  const REFUND_STOP = new Set(["refund", "refunds", "return", "returns", "reimbursement", "reimbursements", "amazon", "walmart", "the", "for", "and", "my", "in", "on", "of"]);
+  const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !REFUND_STOP.has(w));
   const treemapCats: TreemapCat[] = [...treemapByCat.values()]
     .map((c) => {
-      const refunded = r2(refundByCat.get(c.id) ?? 0);
+      const txns = c.txns.map((t) => ({ ...t }));
+      let residual = 0; // refunds that matched no purchase
+      for (const rf of (refundsByCat.get(c.id) ?? []).slice().sort((a, b) => b.amount - a.amount)) {
+        const rfWords = new Set(words(rf.desc));
+        let best: (typeof txns)[number] | null = null;
+        let bestScore = 0;
+        for (const p of txns) {
+          if (p.value <= 0) continue;
+          const score = words(p.name).filter((w) => rfWords.has(w)).length;
+          if (score > bestScore || (score === bestScore && score > 0 && best && p.value > best.value)) {
+            bestScore = score;
+            best = p;
+          }
+        }
+        if (best && bestScore >= 1) {
+          const applied = Math.min(rf.amount, best.value);
+          best.value = r2(best.value - applied);
+          if (rf.amount > applied) residual = r2(residual + (rf.amount - applied));
+        } else {
+          residual = r2(residual + rf.amount);
+        }
+      }
+      const kept = txns.filter((t) => t.value > 0.005).sort((a, b) => b.value - a.value);
       return {
         id: c.id,
         name: c.name,
         hue: c.hue,
-        refunded,
-        total: r2(c.gross - refunded),
-        txns: c.txns.sort((a, b) => b.value - a.value),
+        refunded: r2(residual),
+        total: r2(kept.reduce((s, t) => s + t.value, 0) - residual),
+        txns: kept,
       };
     })
     .filter((c) => c.total > 0)
