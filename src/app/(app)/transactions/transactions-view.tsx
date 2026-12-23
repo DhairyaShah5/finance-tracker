@@ -269,6 +269,15 @@ export function TransactionsView({
 
   const readOnly = useReadOnly();
 
+  // Expenses a refund can be linked to, so its amount nets off that exact purchase.
+  const refundTargets = React.useMemo(
+    () =>
+      transactions
+        .filter((t) => t.direction === "outflow" && !t.is_transfer && t.category_id)
+        .map((t) => ({ id: t.id, description: t.description, category_id: t.category_id, amount: t.amount, txn_date: t.txn_date })),
+    [transactions],
+  );
+
   function onAdd() {
     if (readOnly) return void toast.info(VIEW_ONLY);
     setEditing(null);
@@ -717,6 +726,7 @@ export function TransactionsView({
         open={dialogOpen}
         onOpenChange={setDialogOpen}
         lookups={lookups}
+        refundTargets={refundTargets}
         existing={editing}
         existingPeople={editing ? peopleByTxn.get(editing.id) ?? null : null}
       />

@@ -42,6 +42,9 @@ const schema = z.object({
   my_share: z.coerce.number().min(0, "Share can't be negative.").nullable().optional(),
   budget_group: z.enum(["needs", "wants", "savings"]).nullable().optional(),
   reimbursable: z.coerce.boolean().optional(),
+  // A refund (a categorized inflow) may link to the expense it refunds, for clean
+  // item-level netting. A pure link - it does not touch the receivable math.
+  reimburses_id: z.string().uuid().nullable().optional(),
   notes: z.string().trim().nullable().optional(),
 });
 
@@ -83,6 +86,11 @@ function normalize(data: z.output<typeof schema>) {
         ? data.whose_expense === "Friend" || (data.reimbursable ?? false)
         : false,
     notes: data.notes || null,
+    // A refund (a categorized inflow) may point at the expense it refunds. Set it
+    // only for refunds, so editing a reimbursement inflow never wipes its own link.
+    ...(!isTransfer && data.direction === "inflow" && data.category_id
+      ? { reimburses_id: data.reimburses_id || null }
+      : {}),
   };
 }
 

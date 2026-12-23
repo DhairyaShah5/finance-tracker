@@ -210,21 +210,21 @@ export default async function DashboardPage() {
 
   // Spending treemap: each category tile is your NET spend (refunds subtracted, so
   // it matches the donut and Total Spent); drilling in reveals the purchases. A
-  // refund carries no stored link to its purchase, so it is matched to the purchase
-  // its description points to (e.g. "iPhone 18 Pro Max Refund" -> the "iPhone 18 Pro"
-  // tile) and netted there; anything that matches no purchase reduces the category
-  // total and shows as "refunded" in the drill header.
+  // refund nets off the purchase it is LINKED to (reimburses_id) when set; otherwise
+  // it is matched to the purchase its description names (e.g. "iPhone 18 Pro Max
+  // Refund" -> the "iPhone 18 Pro" tile). Whatever matches no purchase reduces the
+  // category total and shows as "refunded" in the drill header.
   const treemapByCat = new Map<
     string,
-    { id: string; name: string; hue: number | null; txns: { name: string; value: number; date: string }[] }
+    { id: string; name: string; hue: number | null; txns: { name: string; value: number; date: string; txnId: string }[] }
   >();
-  const refundsByCat = new Map<string, { desc: string; amount: number }[]>();
+  const refundsByCat = new Map<string, { desc: string; amount: number; link: string | null }[]>();
   for (const t of txns) {
     if (t.is_transfer) continue;
     const key = t.category_id ?? "__none__";
     if (isRefund(t)) {
       const arr = refundsByCat.get(key) ?? [];
-      arr.push({ desc: t.description, amount: t.amount });
+      arr.push({ desc: t.description, amount: t.amount, link: t.reimburses_id ?? null });
       refundsByCat.set(key, arr);
       continue;
     }
@@ -235,7 +235,7 @@ export default async function DashboardPage() {
     const g =
       treemapByCat.get(key) ??
       { id: key, name: cat?.name ?? "Uncategorized", hue: cat?.color_hue ?? null, txns: [] };
-    g.txns.push({ name: t.description, value: r2(share), date: t.txn_date });
+    g.txns.push({ name: t.description, value: r2(share), date: t.txn_date, txnId: t.id });
     treemapByCat.set(key, g);
   }
   // Words too generic to tie a refund to a specific purchase.
@@ -243,29 +243,38 @@ export default async function DashboardPage() {
   const words = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 1 && !REFUND_STOP.has(w));
   const treemapCats: TreemapCat[] = [...treemapByCat.values()]
     .map((c) => {
-      const txns = c.txns.map((t) => ({ ...t }));
+      const tiles = c.txns.map((t) => ({ ...t }));
       let residual = 0; // refunds that matched no purchase
       for (const rf of (refundsByCat.get(c.id) ?? []).slice().sort((a, b) => b.amount - a.amount)) {
-        const rfWords = new Set(words(rf.desc));
-        let best: (typeof txns)[number] | null = null;
-        let bestScore = 0;
-        for (const p of txns) {
-          if (p.value <= 0) continue;
-          const score = words(p.name).filter((w) => rfWords.has(w)).length;
-          if (score > bestScore || (score === bestScore && score > 0 && best && p.value > best.value)) {
-            bestScore = score;
-            best = p;
+        let target: (typeof tiles)[number] | null = null;
+        // 1) an explicit link (reimburses_id) wins - exact.
+        if (rf.link) target = tiles.find((p) => p.txnId === rf.link && p.value > 0) ?? null;
+        // 2) otherwise match on the description.
+        if (!target) {
+          const rfWords = new Set(words(rf.desc));
+          let bestScore = 0;
+          for (const p of tiles) {
+            if (p.value <= 0) continue;
+            const score = words(p.name).filter((w) => rfWords.has(w)).length;
+            if (score > bestScore || (score === bestScore && score > 0 && target && p.value > target.value)) {
+              bestScore = score;
+              target = p;
+            }
           }
+          if (bestScore < 1) target = null;
         }
-        if (best && bestScore >= 1) {
-          const applied = Math.min(rf.amount, best.value);
-          best.value = r2(best.value - applied);
+        if (target) {
+          const applied = Math.min(rf.amount, target.value);
+          target.value = r2(target.value - applied);
           if (rf.amount > applied) residual = r2(residual + (rf.amount - applied));
         } else {
           residual = r2(residual + rf.amount);
         }
       }
-      const kept = txns.filter((t) => t.value > 0.005).sort((a, b) => b.value - a.value);
+      const kept = tiles
+        .filter((t) => t.value > 0.005)
+        .map(({ name, value, date }) => ({ name, value, date }))
+        .sort((a, b) => b.value - a.value);
       return {
         id: c.id,
         name: c.name,

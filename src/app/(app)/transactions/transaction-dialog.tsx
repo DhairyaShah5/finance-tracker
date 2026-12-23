@@ -34,7 +34,7 @@ import type {
 } from "@/lib/database.types";
 import { WHOSE_EXPENSE_VALUES } from "@/lib/defaults";
 import { splitShares } from "@/lib/calc";
-import { fmtMoney, hueColor, todayISO } from "@/lib/format";
+import { fmtDate, fmtMoney, hueColor, todayISO } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { createTransaction, updateTransaction, type TransactionInput } from "./actions";
 
@@ -157,6 +157,7 @@ export function TransactionDialog({
   lookups,
   existing,
   existingPeople,
+  refundTargets = [],
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -164,6 +165,8 @@ export function TransactionDialog({
   existing?: TransactionRow | null;
   /** Participants of an existing split, so editing pre-fills the picker. */
   existingPeople?: { debtor_id: string; share: number }[] | null;
+  /** Expenses a refund can be linked to, so its amount nets off that purchase. */
+  refundTargets?: { id: string; description: string; category_id: string | null; amount: number; txn_date: string }[];
 }) {
   const router = useRouter();
   const [pending, start] = React.useTransition();
@@ -194,6 +197,8 @@ export function TransactionDialog({
   // An income entry that is really returned spend (a refund / money back). It
   // nets against a category instead of counting as income.
   const [isRefund, setIsRefund] = React.useState(false);
+  // The expense a refund is linked to (stored as reimburses_id); NONE = not linked.
+  const [reimbursesId, setReimbursesId] = React.useState(NONE);
   const [notes, setNotes] = React.useState("");
 
   // The account to pre-select for a mode: a checking account for income, a
@@ -258,6 +263,7 @@ export function TransactionDialog({
       setReimbursable(existing.reimbursable ?? false);
       // A non-transfer inflow carrying a category is a refund / return.
       setIsRefund(existing.direction === "inflow" && !existing.is_transfer && existing.category_id != null);
+      setReimbursesId(existing.reimburses_id ?? NONE);
       setNotes(existing.notes ?? "");
     } else {
       setMode("expense");
@@ -279,6 +285,7 @@ export function TransactionDialog({
       setNewPerson("");
       setReimbursable(false);
       setIsRefund(false);
+      setReimbursesId(NONE);
       setNotes("");
     }
   }, [open, existing, existingPeople, lookups.accounts, lookups.debtors]);
@@ -322,6 +329,19 @@ export function TransactionDialog({
   const incomeTypes = lookups.inflowTypes.filter(
     (i) => i.name.trim().toLowerCase() !== "refund",
   );
+  // Expenses in the chosen refund category, newest first, to link this refund to so
+  // it nets off that exact purchase instead of just the category total.
+  const refundOptions = React.useMemo(
+    () =>
+      categoryId === NONE
+        ? []
+        : refundTargets
+            .filter((e) => e.category_id === categoryId)
+            .sort((a, b) => (a.txn_date < b.txn_date ? 1 : a.txn_date > b.txn_date ? -1 : 0))
+            .slice(0, 30),
+    [refundTargets, categoryId],
+  );
+  const refundFor = refundOptions.some((e) => e.id === reimbursesId) ? reimbursesId : NONE;
 
   const categoryChips = (opts?: { includeNone?: boolean }) => (
     <ChipRow>
@@ -456,6 +476,8 @@ export function TransactionDialog({
       // named split is a receivable too (the server forces it); the toggle only
       // matters for a plain expense with no one named.
       reimbursable: mode === "expense" ? isFriend || reimbursable : false,
+      // A refund can point at the purchase it refunds, so it nets off that exact line.
+      reimburses_id: refund && refundFor !== NONE ? refundFor : null,
       notes: notes || null,
       is_transfer: mode === "transfer",
     };
@@ -586,6 +608,29 @@ export function TransactionDialog({
             <div className="space-y-1.5">
               <Label>Refund category</Label>
               {categoryChips()}
+              {categoryId !== NONE && refundOptions.length > 0 ? (
+                <div className="space-y-1.5 pt-1.5">
+                  <Label>
+                    Refund for <span className="font-normal text-muted-foreground">(optional)</span>
+                  </Label>
+                  <Select value={refundFor} onValueChange={setReimbursesId}>
+                    <SelectTrigger>
+                      <SelectValue placeholder="Link the purchase this refunds" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={NONE}>Not linked</SelectItem>
+                      {refundOptions.map((e) => (
+                        <SelectItem key={e.id} value={e.id}>
+                          {e.description} · {fmtMoney(e.amount, { cents: true })} · {fmtDate(e.txn_date, "short")}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Nets this refund off that purchase so the category and its tiles stay exact.
+                  </p>
+                </div>
+              ) : null}
             </div>
           ) : mode === "income" ? (
             <div className="space-y-1.5">
