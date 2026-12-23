@@ -1,5 +1,5 @@
 import { requireUser } from "@/lib/queries";
-import { accountActivity, visibleLedger } from "@/lib/calc";
+import { accountActivity, savedByAccount, visibleLedger } from "@/lib/calc";
 import { buildJourney } from "@/lib/journey";
 import { todayISO } from "@/lib/format";
 import { PageHeader } from "@/components/page-header";
@@ -45,6 +45,13 @@ export default async function JourneyPage() {
   // already reflected in each destination account's balance here.
   const acctActivity = accountActivity(txns, accounts, categories);
   const netWorth = acctActivity.reduce((s, a) => s + a.balance, 0);
+  // "Total saved" is the live balance of the savings / investment accounts (net of
+  // withdrawals), matching the dashboard and Insights - not the lifetime sum of
+  // deposits. From the raw ledger since those accounts are usually hidden.
+  const savedBalance = savedByAccount(txnsRes.data ?? [], accountsRes.data ?? [], categories).reduce(
+    (s, a) => s + a.saved,
+    0,
+  );
 
   const journey = buildJourney(txns, india, categories, inflowTypes, netWorth, todayISO(), arrivalDate, birthDate, targetAge);
 
@@ -67,5 +74,5 @@ export default async function JourneyPage() {
     );
   }
 
-  return <JourneyView journey={journey} />;
+  return <JourneyView journey={journey} savedBalance={savedBalance} />;
 }

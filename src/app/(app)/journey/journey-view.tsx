@@ -566,11 +566,10 @@ function YearSelector({
 
 // --- Page -------------------------------------------------------------------
 
-export function JourneyView({ journey }: { journey: Journey }) {
+export function JourneyView({ journey, savedBalance }: { journey: Journey; savedBalance: number }) {
   const [selected, setSelected] = React.useState<number | null>(null);
 
   const totalEarned = journey.years.reduce((s, y) => s + y.income, 0);
-  const totalSaved = journey.years.reduce((s, y) => s + y.saved, 0);
 
   const monthsInTraj = new Set(journey.trajectory.map((p) => p.month));
   const allBoundaries = journey.years
@@ -688,7 +687,7 @@ export function JourneyView({ journey }: { journey: Journey }) {
           <StatCard label="Total earned" value={<CountUp value={totalEarned} />} hint="Across your whole journey" accent="positive" icon={<Coins />} />
         </Reveal>
         <Reveal delay={180} className="h-full">
-          <StatCard label="Total saved" value={<CountUp value={totalSaved} />} hint="Investments and vault" accent="positive" icon={<PiggyBank />} iconClassName="bg-positive" />
+          <StatCard label="Total saved" value={<CountUp value={savedBalance} />} hint="Investments and vault" accent="positive" icon={<PiggyBank />} iconClassName="bg-positive" />
         </Reveal>
       </div>
 
