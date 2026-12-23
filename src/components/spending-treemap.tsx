@@ -14,8 +14,9 @@ export interface TreemapCat {
   id: string;
   name: string;
   hue: number | null;
-  total: number;
-  txns: TreemapTxn[];
+  total: number; // NET spend (purchases minus refunds)
+  refunded?: number; // refunds received in this category, subtracted from total
+  txns: TreemapTxn[]; // the individual purchases (gross), summing to total + refunded
 }
 
 // A single rendered tile - value drives the area, fill/label are ours.
@@ -153,7 +154,9 @@ export function SpendingTreemap({ data }: { data: TreemapCat[] }) {
               {hover.date ? ` · ${fmtDate(hover.date, "short")}` : ""}
             </>
           ) : active ? (
-            `${fmtMoney(active.total, { cents: true })} total`
+            active.refunded && active.refunded > 0
+              ? `${fmtMoney(active.total, { cents: true })} net · ${fmtMoney(active.refunded, { cents: true })} refunded`
+              : `${fmtMoney(active.total, { cents: true })} total`
           ) : (
             `${fmtMoney(grandTotal, { cents: true })} across ${data.length} categories`
           )}

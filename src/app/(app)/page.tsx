@@ -11,6 +11,7 @@ import {
   accountActivity,
   reconcile,
   isArrivalDeposit,
+  isRefund,
   isSavingsTxn,
   myAmount,
   debtorBalances,
@@ -207,24 +208,46 @@ export default async function DashboardPage() {
   const catById = new Map(categories.map((c) => [c.id, c]));
   const acctById = new Map(accounts.map((a) => [a.id, a]));
 
-  // Spending treemap: each category is a tile sized by your spend; drilling into
-  // one reveals the individual transactions that make it up.
-  const treemapByCat = new Map<string, TreemapCat>();
+  // Spending treemap: each category is a tile sized by your NET spend (refunds
+  // subtracted, so it matches the donut and Total Spent); drilling into one reveals
+  // the individual purchases. A refund isn't tied to a specific purchase, so it nets
+  // the category total and is shown as its own figure in the drill rather than
+  // guessing which purchase to shrink.
+  const treemapByCat = new Map<
+    string,
+    { id: string; name: string; hue: number | null; gross: number; txns: { name: string; value: number; date: string }[] }
+  >();
+  const refundByCat = new Map<string, number>();
   for (const t of txns) {
-    if (t.direction !== "outflow" || t.is_transfer || isSavingsTxn(t)) continue;
+    if (t.is_transfer) continue;
+    const key = t.category_id ?? "__none__";
+    if (isRefund(t)) {
+      refundByCat.set(key, r2((refundByCat.get(key) ?? 0) + t.amount));
+      continue;
+    }
+    if (t.direction !== "outflow" || isSavingsTxn(t)) continue;
     const share = myAmount(t);
     if (share <= 0) continue;
-    const key = t.category_id ?? "__none__";
     const cat = t.category_id ? catById.get(t.category_id) : undefined;
     const g =
       treemapByCat.get(key) ??
-      { id: key, name: cat?.name ?? "Uncategorized", hue: cat?.color_hue ?? null, total: 0, txns: [] };
-    g.total = r2(g.total + share);
+      { id: key, name: cat?.name ?? "Uncategorized", hue: cat?.color_hue ?? null, gross: 0, txns: [] };
+    g.gross = r2(g.gross + share);
     g.txns.push({ name: t.description, value: r2(share), date: t.txn_date });
     treemapByCat.set(key, g);
   }
   const treemapCats: TreemapCat[] = [...treemapByCat.values()]
-    .map((c) => ({ ...c, txns: c.txns.sort((a, b) => b.value - a.value) }))
+    .map((c) => {
+      const refunded = r2(refundByCat.get(c.id) ?? 0);
+      return {
+        id: c.id,
+        name: c.name,
+        hue: c.hue,
+        refunded,
+        total: r2(c.gross - refunded),
+        txns: c.txns.sort((a, b) => b.value - a.value),
+      };
+    })
     .filter((c) => c.total > 0)
     .sort((a, b) => b.total - a.total);
   const recent = [...txns]
